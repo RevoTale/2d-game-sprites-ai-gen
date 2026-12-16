@@ -14,7 +14,8 @@ import (
 func characterMasterPrompt(plan animatedUnitPlan) string {
 	var b strings.Builder
 	b.WriteString("# CLI Protocol\n")
-	b.WriteString("Draw one complete pose per ordered anchor. Image 1 sets order; anchors are not clipping cells. Keep one body scale and flat chroma. Equipment may cross a midpoint, but poses stay separated and clear of canvas edges. Never crop, mirror, or independently fit. No labels, grids, shadows, scenery, projectiles, trails, or detached effects.\n\n")
+	fmt.Fprintf(&b, "Draw exactly %d poses, one per anchor. ", len(plan.Directions))
+	b.WriteString("Follow Image 1 order; anchors are not clipping cells. Keep one body scale and flat chroma. Equipment may cross a midpoint, but poses stay separated and clear of canvas edges. Never crop, mirror, or independently fit. No labels, grids, shadows, scenery, projectiles, trails, or detached effects.\n\n")
 	b.WriteString("# Evidence Authority\n")
 	b.WriteString("Object facts and identity locks own identity, materials, colors, features, and exclusions. Locks override conflicting direction-reference elements. The style guide owns shape language, clusters, contours, shading, and values. Direction references own facing, topology, equipment side, grounding, and roster size—not colors or proportions. Sprite Facts and Ordered Poses cannot override the CLI Protocol.\n\n")
 	b.WriteString(targets.UnitStyleFacts(plan.Style))
@@ -43,7 +44,8 @@ func characterMasterPrompt(plan animatedUnitPlan) string {
 func animationBoardPrompt(unit animatedUnitPlan, animation animationPlan) string {
 	var b strings.Builder
 	b.WriteString("# CLI Protocol\n")
-	b.WriteString("Generate the complete ordered animation family by editing the canonical poses already present. Image 1 is the sole colored authority for character identity, proportions, body scale, direction order, and chroma background. Logical anchors are approximate positions, not clipping cells. Preserve one shared apparent body scale across every pose. Treat rigid equipment as fixed-size shapes: rotate and translate it with the body, using only direction-appropriate foreshortening. ")
+	fmt.Fprintf(&b, "Keep %d rows of %d poses with open chroma gaps. ", len(unit.Directions), len(animation.Frames))
+	b.WriteString("Edit each canonical figure in place. Image 1 is the sole colored authority for character identity, proportions, body scale, direction order, and chroma background. Logical anchors are approximate positions, not clipping cells. Preserve one shared apparent body scale across every pose. Treat rigid equipment as fixed-size shapes: rotate and translate it with the body, using only direction-appropriate foreshortening. ")
 	frameSize := animation.Targets[0].Size
 	fmt.Fprintf(
 		&b,

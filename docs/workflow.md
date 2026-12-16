@@ -12,9 +12,27 @@ Manifest V12 binds the configuration hash, style-guide hash, provider metadata,
 evidence hashes, prompts, raw/recovered/normalized artifacts, metrics, lineage,
 reviews, production-start hashes, failures, and deployment evidence.
 
+New runs save the raw PNG atomically and record its SHA-256 in the V12
+candidate before normalization. Resume the same run after a local error. A
+pending candidate is checked against its recorded bytes before reprocessing.
+A missing or altered recorded file stops processing. An unrecorded PNG in a
+pending slot also stops the run for inspection. Never remove that file to
+force a retry. Older V12 entries without a digest retain their old behavior.
+A crash before any bytes reach disk is outside this recovery guarantee.
+
 Interrupted non-rejected runs resume completed calls. Rejected assets start
 fresh runs. `--all` is explicit, prints the planned call count, supports
 repeatable exclusions, and isolates object failures.
+
+For new static sets the CLI prefers a complete rectangular grid when it
+fits the original canvas without increasing either dimension. An existing
+run keeps its recorded anchors. Check the ordered part counts in the prompt
+against the layout. Inspect the set or unit's `review/continuity.json`
+beside the sheets and GIFs. Rows follow target order. Bounds exclude the
+right and bottom edges. Visible pixel counts, color counts and the first
+identical target on the same canvas help spot unexpected holds and drift.
+A wider pose or intentional hold is an art decision, never permission to
+rescale a frame or discard pixels.
 
 No generation is automatically accepted or deployed. Automated tests use only
 the injected fake provider.

@@ -53,7 +53,7 @@ func generateStaticSet(
 	}
 	state := manifest.Intermediates[setID]
 	if state == nil {
-		layout, err := imageio.SemanticStaticSetLayout(layoutSizes)
+		layout, err := staticProviderGrid(layoutSizes)
 		if err != nil {
 			return err
 		}
@@ -99,7 +99,7 @@ func generateStaticSet(
 	shared.SetPartID = ""
 	shared.SetPartRole = ""
 	shared.SetPartDesc = ""
-	prompt := staticSetPrompt(shared, group)
+	prompt := staticSetPrompt(shared, group) + orderedPartRows(*state.SemanticLayout)
 	inputs := []conditioning.Input{{
 		ID: "static-set-layout", Role: conditioning.RolePose,
 		Authority: "cli-protocol", SourcePath: layoutSource, Path: providerLayout,
@@ -353,12 +353,51 @@ func generateStaticSet(
 				calibration.LimitingAxis,
 			)
 		}
+		if err := writeContinuity(dir, manifest, state.TargetIDs); err != nil {
+			return err
+		}
+		reason += " Check review/continuity.json for duplicate parts and silhouette changes."
 		if err := writeQA(dir, StatusAwaitingReview, reason); err != nil {
 			return err
 		}
 		state.Artifacts.QAPath = filepath.Join(dir, "qa.md")
 	}
 	return Save(opts.OutputDir, opts.RunID, manifest)
+}
+
+// Prefer a fully occupied grid if it fits inside the original canvas. A
+// trailing empty slot invites an invented fourth swatch in a three-part set.
+// Resumed boards always keep their recorded layout, including the old grid.
+func staticProviderGrid(sizes []image.Point) (imageio.SemanticLayout, error) {
+	base, err := imageio.SemanticStaticSetLayout(sizes)
+	if err != nil || base.Columns*base.Rows == len(sizes) {
+		return base, err
+	}
+	for columns := base.Columns + 1; columns <= len(sizes); columns++ {
+		if len(sizes)%columns != 0 {
+			continue
+		}
+		exact, err := imageio.SemanticStaticSetLayoutWithColumns(sizes, columns)
+		if err != nil {
+			return base, err
+		}
+		if exact.CanvasWidth <= base.CanvasWidth && exact.CanvasHeight <= base.CanvasHeight {
+			return exact, nil
+		}
+		break // wider factorizations would grow the canvas too
+	}
+	return base, nil
+}
+
+func orderedPartRows(layout imageio.SemanticLayout) string {
+	var order strings.Builder
+	order.WriteString("\nRead markers left to right, top to bottom. ")
+	for row := range layout.Rows {
+		count := min(layout.Columns, len(layout.Anchors)-row*layout.Columns)
+		fmt.Fprintf(&order, "row %d has %d parts. ", row+1, count)
+	}
+	order.WriteString("Leave every unmarked position empty.\n")
+	return order.String()
 }
 
 // staticSetProviderLayoutSizes preserves every part's relative extent while

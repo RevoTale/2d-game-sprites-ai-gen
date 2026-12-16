@@ -37,6 +37,8 @@ func TestValidateAcceptsV12Layout(t *testing.T) {
 		"runs/v12/units/knight/review/portrait-96.png",
 		"runs/v12/units/knight/review/master-directions/right.png",
 		"runs/v12/units/knight/review/gifs/walk-right.gif",
+		"runs/v12/units/knight/review/continuity.json",
+		"runs/v12/static-sets/fortification/review/continuity.json",
 		"runs/v12/static-sets/fortification/prompt.md",
 		"runs/v12/static-sets/fortification/recovered/00.png",
 		"runs/v12/static-sets/fortification/review/ownership.png",

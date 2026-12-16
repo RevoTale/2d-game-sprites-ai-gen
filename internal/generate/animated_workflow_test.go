@@ -117,6 +117,9 @@ func TestObjectGenerationMakesMasterAndOneCallPerAnimation(t *testing.T) {
 		gen.requests[1].Prompt,
 		"fit unchanged inside the same final native 384x384 rectangle",
 	)
+	require.Contains(t, gen.requests[0].Prompt, "exactly 3 poses")
+	require.Contains(t, gen.requests[1].Prompt, "3 rows of 4 poses")
+	require.Contains(t, gen.requests[2].Prompt, "3 rows of 4 poses")
 	require.Contains(t, gen.requests[1].Prompt, "one frame-00 registration origin")
 	require.Contains(t, gen.requests[1].Prompt, "Keep the grounded body pivot fixed at that origin")
 	require.NotContains(t, gen.requests[1].Prompt, "Preserve intentional body and foot displacement")
@@ -873,11 +876,16 @@ func TestMaterialSwatchStaticSetUsesFullBleedMirroredRepeatContract(t *testing.T
 	require.NoError(t, err)
 	require.Len(t, gen.Requests, 1)
 	require.Contains(t, gen.Requests[0].Prompt, "full-bleed opaque material swatches")
+	require.Contains(t, gen.Requests[0].Prompt, "row 1 has 3 parts")
 	require.Contains(t, gen.Requests[0].Prompt, "exactly 3 separate editable rectangles")
 	require.Contains(t, gen.Requests[0].Prompt, "never filling the complete provider canvas")
 	require.NotContains(t, gen.Requests[0].Prompt, "tile seamlessly")
 	manifest, err := generate.Load(outputDir, "run")
 	require.NoError(t, err)
+	layout := manifest.Intermediates["static-set:water-cycle"].SemanticLayout
+	require.Equal(t, 3, layout.Columns)
+	require.Equal(t, 1, layout.Rows)
+	require.Equal(t, image.Pt(1024, 1024), layout.Canvas())
 	for _, target := range all {
 		state := manifest.Targets[target.ID]
 		require.Equal(t, "full-bleed-material-swatch-v1", state.Normalization.ScaleAlgorithm)
