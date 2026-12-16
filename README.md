@@ -17,6 +17,10 @@ Reusable Go CLI for strict JSON-configured, OpenAI-backed sprite drafting.
 - Animated units use one character master plus one board per animation, then
   review and deploy as a complete-unit.
 - Static assets remain target-atomic.
+- Git ignores macOS `.DS_Store` metadata. Output validation ignores only regular
+  files with that exact name at any depth; similarly named files, symlinks and
+  unexpected content inside a `.DS_Store` directory remain subject to validation.
+  Git ignore rules do not exempt generated artifacts from layout checks.
 
 ## Commands
 
