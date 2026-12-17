@@ -12,6 +12,7 @@ import (
 )
 
 var allowedRunFiles = []*regexp.Regexp{
+	regexp.MustCompile(`^runs/[^/]+/(units|static-sets)/[^/]+/review/continuity\.json$`),
 	regexp.MustCompile(`^catalog/(catalog\.json|index\.html)$`),
 	regexp.MustCompile(`^catalog/assets/[a-z0-9][a-z0-9-]*\.png$`),
 	regexp.MustCompile(`^runs/[^/]+/manifest\.json$`),
@@ -50,30 +51,38 @@ var allowedRunFiles = []*regexp.Regexp{
 	regexp.MustCompile(`^runs/[^/]+/units/[^/]+/review/gifs/[^/]+\.gif$`),
 }
 
-// Validate rejects files outside the current run layout.
+// Validate rejects files outside the current run layout, except regular Finder metadata.
 func Validate(root string) error {
-	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
+	_, err := os.Stat(root)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
-	} else if err != nil {
+	}
+	if err != nil {
 		return err
 	}
+
 	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		relative = filepath.ToSlash(relative)
-		if entry.IsDir() {
+		return validateEntry(root, path, entry)
+	})
+}
+
+func validateEntry(root, path string, entry fs.DirEntry) error {
+	relative, err := filepath.Rel(root, path)
+	if err != nil {
+		return err
+	}
+	relative = filepath.ToSlash(relative)
+	// Ignore one regular metadata file, without skipping directories or following symlinks.
+	if entry.IsDir() || (entry.Name() == ".DS_Store" && entry.Type().IsRegular()) {
+		return nil
+	}
+	for _, pattern := range allowedRunFiles {
+		if pattern.MatchString(relative) {
 			return nil
 		}
-		for _, pattern := range allowedRunFiles {
-			if pattern.MatchString(relative) {
-				return nil
-			}
-		}
-		return fmt.Errorf("unexpected managed output file %q", strings.TrimPrefix(relative, "./"))
-	})
+	}
+	return fmt.Errorf("unexpected managed output file %q", strings.TrimPrefix(relative, "./"))
 }

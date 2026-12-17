@@ -368,12 +368,15 @@ func assembleAnimatedUnit(opts Options, manifest *Manifest, plan animatedUnitPla
 	); err != nil {
 		return err
 	}
+	if err := writeContinuity(unitDir, manifest, unit.TargetIDs); err != nil {
+		return err
+	}
 	unit.Artifacts.FramePaths = allFrames
 	unit.AssemblyVersion = AnimatedAssemblyVersion
 	unit.Status = StatusAwaitingReview
 	unit.Review = nil
 	unit.Deploy = nil
-	if err := writeQA(unitDir, StatusAwaitingReview, "Review the complete unit, every animation/direction GIF, the canonical master, and identity consistency before acceptance."); err != nil {
+	if err := writeQA(unitDir, StatusAwaitingReview, "Check review/continuity.json for duplicate frames and silhouette changes. Review the complete unit, every animation/direction GIF, the canonical master, and identity consistency before acceptance."); err != nil {
 		return err
 	}
 	unit.Artifacts.QAPath = filepath.Join(unitDir, "qa.md")

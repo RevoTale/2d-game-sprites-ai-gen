@@ -190,6 +190,7 @@ type Attempt struct {
 }
 
 type Candidate struct {
+	RawSHA256      string                 `json:"rawSha256,omitempty"`
 	ID             string                 `json:"id"`
 	QualityVersion int                    `json:"qualityVersion,omitempty"`
 	RawPath        string                 `json:"rawPath,omitempty"`
@@ -362,13 +363,13 @@ func generateStaticTarget(ctx context.Context, gen provider.Provider, opts Optio
 	attemptIndex := -1
 	if state.Status == StatusPending && len(state.Attempts) > 0 {
 		latest := len(state.Attempts) - 1
-		if state.Attempts[latest].SelectedCandidate == "" && len(state.Attempts[latest].Candidates) < 1 {
+		if state.Attempts[latest].SelectedCandidate == "" && len(state.Attempts[latest].Candidates) <= 1 {
 			attemptIndex = latest
 		}
 	}
 	if state.Status == StatusAwaitingReview && len(state.Attempts) > 0 {
 		latest := len(state.Attempts) - 1
-		if candidateNeedsReprocessing(state.Attempts[latest]) {
+		if hasResponse(state.Attempts) && (candidateNeedsReprocessing(state.Attempts[latest]) || !generatedArtifactsExist(state)) {
 			attemptIndex = latest
 		}
 	}
@@ -431,7 +432,7 @@ func generateStaticTarget(ctx context.Context, gen provider.Provider, opts Optio
 		candidateID := fmt.Sprintf("%02d", candidateIndex+1)
 		opts.report(ProgressEvent{Stage: ProgressCandidateGenerating, TargetID: target.ID, Current: current, Total: total, Candidate: candidateIndex + 1, Candidates: 1})
 		candidateDir := filepath.Join(attemptDir, "candidates", candidateID)
-		if err := os.MkdirAll(candidateDir, 0o755); err != nil {
+		if err := prepareRawPath(candidateDir); err != nil {
 			return err
 		}
 		requestSize := image.Pt(
@@ -444,39 +445,19 @@ func generateStaticTarget(ctx context.Context, gen provider.Provider, opts Optio
 		if err != nil {
 			return fmt.Errorf("generate %q candidate %s: %w", target.ID, candidateID, err)
 		}
-		rawPath := filepath.Join(candidateDir, "raw-candidate.png")
-		if err := os.WriteFile(rawPath, providerResult.PNG, 0o644); err != nil {
+		if err := saveRawCandidate(opts, manifest, attempt, candidateDir, providerResult); err != nil {
 			return err
 		}
-		normalizedPath := filepath.Join(candidateDir, "normalized.png")
-		metricsPath := filepath.Join(candidateDir, "metrics.json")
-		candidate := Candidate{
-			ID:             candidateID,
-			RawPath:        rawPath,
-			NormalizedPath: normalizedPath,
-			MetricsPath:    metricsPath,
-			Metadata:       providerResult.Metadata,
-		}
-		if err := normalizeStaticCandidate(
-			&candidate,
-			target,
-			styleGuide,
-			opaqueTile,
-			palette,
-			removeBackground,
-		); err != nil {
-			return err
-		}
-		attempt.Candidates = append(attempt.Candidates, candidate)
-		if err := Save(opts.OutputDir, opts.RunID, manifest); err != nil {
-			return err
-		}
-		opts.report(ProgressEvent{Stage: ProgressCandidateReady, TargetID: target.ID, Current: current, Total: total, Candidate: candidateIndex + 1, Candidates: 1})
 	}
 	for candidateIndex := range attempt.Candidates {
 		candidate := &attempt.Candidates[candidateIndex]
+		if err := verifyRawCandidate(*candidate); err != nil {
+			return err
+		}
 		if candidate.QualityVersion >= candidateQualityVersion {
-			continue
+			if _, err := os.Stat(candidate.NormalizedPath); err == nil {
+				continue
+			}
 		}
 		if err := normalizeStaticCandidate(
 			candidate,
@@ -491,6 +472,7 @@ func generateStaticTarget(ctx context.Context, gen provider.Provider, opts Optio
 		if err := Save(opts.OutputDir, opts.RunID, manifest); err != nil {
 			return err
 		}
+		opts.report(ProgressEvent{Stage: ProgressCandidateReady, TargetID: target.ID, Current: current, Total: total, Candidate: candidateIndex + 1, Candidates: 1})
 	}
 	selected := bestCandidate(attempt.Candidates)
 	state.CapabilityMode = "static"
@@ -735,18 +717,17 @@ func normalizeStaticCandidate(
 	if opaqueTile && !styleGuide && candidate.Metrics.SmallClusterRatio > opaqueTileWarningSmallClusterRatio {
 		candidate.Warnings = append(candidate.Warnings, "opaque_tile_micro_clusters_need_noise_review")
 	}
-	candidate.QualityVersion = candidateQualityVersion
 	if candidate.MetricsPath == "" {
 		candidate.MetricsPath = filepath.Join(
 			filepath.Dir(candidate.NormalizedPath),
 			"metrics.json",
 		)
 	}
-	return writeCandidateMetrics(
-		candidate.MetricsPath,
-		candidate.Metrics,
-		candidate.HardRejections,
-	)
+	if err := writeCandidateMetrics(candidate.MetricsPath, candidate.Metrics, candidate.HardRejections); err != nil {
+		return err
+	}
+	candidate.QualityVersion = candidateQualityVersion
+	return nil
 }
 
 func staticOutputSize(target targets.Target, styleGuide bool) pack.Size {
@@ -836,6 +817,10 @@ func validateRunID(runID string) error {
 }
 
 func writeJSONData(path string, data []byte) error {
+	return writeSyncedFile(path, append(data, '\n'))
+}
+
+func writeSyncedFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -850,7 +835,7 @@ func writeJSONData(path string, data []byte) error {
 		temporary.Close()
 		return err
 	}
-	if _, err := temporary.Write(append(data, '\n')); err != nil {
+	if _, err := temporary.Write(data); err != nil {
 		temporary.Close()
 		return err
 	}

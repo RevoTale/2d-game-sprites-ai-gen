@@ -74,6 +74,10 @@ func generateBoardCandidate(
 	}
 	opts.report(ProgressEvent{Stage: ProgressIntermediateGenerating, TargetID: state.ID})
 	if len(attempt.Candidates) == 0 {
+		candidateDir := filepath.Join(attemptDir, "candidates", "01")
+		if err := prepareRawPath(candidateDir); err != nil {
+			return err
+		}
 		opts.report(ProgressEvent{Stage: ProgressCandidateGenerating, TargetID: state.ID, Candidate: 1, Candidates: 1})
 		result, err := gen.Generate(ctx, provider.Request{
 			Prompt: prompt, Size: canvas, Inputs: hydrated, MaskPath: maskPath, CandidateOrdinal: 1,
@@ -84,41 +88,16 @@ func generateBoardCandidate(
 		if err != nil {
 			return fmt.Errorf("generate %q candidate 01: %w", state.ID, err)
 		}
-		candidateDir := filepath.Join(attemptDir, "candidates", "01")
-		if err := os.MkdirAll(candidateDir, 0o755); err != nil {
-			return err
-		}
-		rawPath := filepath.Join(candidateDir, "raw-candidate.png")
-		if err := os.WriteFile(rawPath, result.PNG, 0o644); err != nil {
-			return err
-		}
-		normalizedPath := filepath.Join(candidateDir, "normalized.png")
-		evaluation, err := evaluateBoardCandidate(
-			state,
-			rawPath,
-			normalizedPath,
-			ownershipMaskPath,
-			canvas,
-		)
-		if err != nil {
-			return err
-		}
-		candidate := Candidate{
-			ID: "01", QualityVersion: candidateQualityVersion, RawPath: rawPath, NormalizedPath: normalizedPath,
-			StudyMetrics: &evaluation.Metrics, Metrics: imageio.Metrics{Score: evaluation.Metrics.Score},
-			HardRejections: evaluation.BlockingFailures, Warnings: evaluation.Warnings, Metadata: result.Metadata,
-		}
-		candidate.MetricsPath = filepath.Join(candidateDir, "metrics.json")
-		if err := writeBoardCandidateMetrics(candidate.MetricsPath, candidate); err != nil {
-			return err
-		}
-		attempt.Candidates = append(attempt.Candidates, candidate)
-		if err := Save(opts.OutputDir, opts.RunID, manifest); err != nil {
+		if err := saveRawCandidate(opts, manifest, attempt, candidateDir, result); err != nil {
 			return err
 		}
 	}
 	candidate := &attempt.Candidates[0]
-	if candidate.QualityVersion < candidateQualityVersion {
+	if err := verifyRawCandidate(*candidate); err != nil {
+		return err
+	}
+	_, normalizedErr := os.Stat(candidate.NormalizedPath)
+	if candidate.QualityVersion < candidateQualityVersion || normalizedErr != nil {
 		evaluation, err := evaluateBoardCandidate(
 			state,
 			candidate.RawPath,
@@ -129,7 +108,6 @@ func generateBoardCandidate(
 		if err != nil {
 			return err
 		}
-		candidate.QualityVersion = candidateQualityVersion
 		candidate.StudyMetrics = &evaluation.Metrics
 		candidate.Metrics = imageio.Metrics{Score: evaluation.Metrics.Score}
 		candidate.HardRejections = evaluation.BlockingFailures
@@ -140,6 +118,7 @@ func generateBoardCandidate(
 		if err := writeBoardCandidateMetrics(candidate.MetricsPath, *candidate); err != nil {
 			return err
 		}
+		candidate.QualityVersion = candidateQualityVersion
 		if err := Save(opts.OutputDir, opts.RunID, manifest); err != nil {
 			return err
 		}
@@ -290,7 +269,9 @@ func candidateReviewSummary(candidate *Candidate) string {
 }
 
 func prepareIntermediateAttempt(state *IntermediateState) *Attempt {
-	if intermediateNeedsReprocessing(state) {
+	// The caller requests an unfinished assembly or missing output. Its
+	// recorded board remains authoritative even if the derived files vanished.
+	if intermediateNeedsReprocessing(state) || (state.Review == nil && state.Status != StatusRejected && hasResponse(state.Attempts)) {
 		resetIntermediateResult(state)
 		return &state.Attempts[len(state.Attempts)-1]
 	}

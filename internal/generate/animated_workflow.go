@@ -267,7 +267,7 @@ func runAnimatedWorkflow(ctx context.Context, selected []targets.Target, plan an
 			(unit.Status == StatusAccepted ||
 				unit.Status == StatusDeployed ||
 				unit.Status == StatusAwaitingReview &&
-					unit.AssemblyVersion >= AnimatedAssemblyVersion) {
+					unit.AssemblyVersion >= AnimatedAssemblyVersion && unitOutputsExist(manifest, unit)) {
 			result.Skipped += len(unit.TargetIDs)
 			continue
 		}
@@ -295,6 +295,15 @@ func runAnimatedWorkflow(ctx context.Context, selected []targets.Target, plan an
 	}
 	opts.report(ProgressEvent{Stage: ProgressRunCompleted, RunID: opts.RunID, Total: len(selected)})
 	return result, nil
+}
+
+func unitOutputsExist(m *Manifest, unit *UnitState) bool {
+	for _, id := range unit.TargetIDs {
+		if state := m.Targets[id]; state == nil || !generatedArtifactsExist(state) {
+			return false
+		}
+	}
+	return true
 }
 
 func staticGroupComplete(manifest *Manifest, group []targets.Target) bool {
@@ -409,6 +418,14 @@ func readyIntermediate(state *IntermediateState) bool {
 	return err == nil
 }
 
+func hasResponse(attempts []Attempt) bool {
+	return len(attempts) > 0 && len(attempts[len(attempts)-1].Candidates) == 1
+}
+
+func boardNeedsCall(board *IntermediateState) bool {
+	return board == nil || (!readyIntermediate(board) && !hasResponse(board.Attempts))
+}
+
 // ProviderCallsRemaining reports calls that the current manifest can still
 // resume. A nil manifest represents a fresh run.
 func ProviderCallsRemaining(manifest *Manifest, selected []targets.Target) int {
@@ -428,6 +445,13 @@ func ProviderCallsRemaining(manifest *Manifest, selected []targets.Target) int {
 				continue
 			}
 			state := manifest.Targets[target.ID]
+			if target.ObjectKind == pack.KindStaticSet {
+				if !boardNeedsCall(manifest.Intermediates[pack.KindStaticSet+":"+target.ObjectID]) {
+					continue
+				}
+			} else if state != nil && hasResponse(state.Attempts) {
+				continue
+			}
 			if state == nil || state.Status == StatusPending {
 				total++
 			}
@@ -450,11 +474,11 @@ func ProviderCallsRemaining(manifest *Manifest, selected []targets.Target) int {
 				continue
 			}
 		}
-		if !readyIntermediate(manifest.Intermediates[characterMasterKind+":"+objectID]) {
+		if boardNeedsCall(manifest.Intermediates[characterMasterKind+":"+objectID]) {
 			total++
 		}
 		for animationID := range animations {
-			if !readyIntermediate(manifest.Intermediates[animationBoardKind+":"+objectID+":"+animationID]) {
+			if boardNeedsCall(manifest.Intermediates[animationBoardKind+":"+objectID+":"+animationID]) {
 				total++
 			}
 		}
